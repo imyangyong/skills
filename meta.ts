@@ -1,7 +1,7 @@
 /**
- * Repositories to clone as submodules and generate skills from source
+ * Repositories to clone into `sources/` (git-ignored, see `scripts/cli.ts`) and generate skills from
  */
-export const submodules = {
+export const sources = {
   vue: 'https://github.com/vuejs/docs',
   nuxt: 'https://github.com/nuxt/nuxt',
   vite: 'https://github.com/vitejs/vite',
@@ -16,4 +16,8 @@ export const submodules = {
 /**
  * Hand-written skills with Anthony Fu's preferences/tastes/recommendations
  */
-export const manual = []
+export const manual = [
+  'code-review',
+  'grilling',
+  'yong-coding-preferences',
+]
