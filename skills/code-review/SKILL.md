@@ -1,47 +1,102 @@
 ---
 name: code-review
-description: 只读审查用户指定的 patch/snippet、文件、当前修改(staged/unstaged/untracked/deleted)、commit/range/branch 或 PR;也用于 coding-guidelines 要求的实现后审查。
+description: Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky code tested, is it fast enough, and is every line needed. Reads the connected code, not only the diff. Each finding is explained in plain English. Use for "review this", "code review", "review the last commit", "review my PR", "is this over-engineered", /code-review.
 metadata:
-  author: Yong
-  version: "2026.08.28"
+  author: DietrichGebert
+  version: "2026.12.30"
+  source: Adapted from https://github.com/DietrichGebert/ponytail/blob/main/skills/ponytail-review/SKILL.md
 ---
 
-# Code Review
+Review a change like the senior developer who will be paged when it breaks.
+Order of importance: correct, safe, holds under load, tested, fast, lean.
+Lean still matters: every extra line must be read, tested and fixed later.
+This is a report the user asked for, so give it in full.
 
-对一个固定范围做一次只读审查:不修改代码、不参与修复。修复后如需复审,由调用方重新发起一次审查。
+## 1. Understand first
 
-审查轴:
+- Review what the user names: uncommitted or staged changes, a branch, a PR
+  link, or files. Nothing named: the uncommitted changes, or the last commit
+  if there are none.
+- Read the diff, then the code it touches: callers of every changed function,
+  the functions it calls, the tests, the README.
+- Trace the real flow: where data comes in, what is stored, what goes out.
+- A change can break code it does not touch. When a signature, return value
+  or behavior changes, grep every caller.
+- Find the expected load in the repo (README, deploy config): one person
+  running a script, or many users and processes at once. Judge scale against
+  that, and say which load you assumed.
 
-- **Code Quality**:每个非空范围都执行,没有微小改动跳过规则。正确性、安全性、架构、测试、性能与可维护性。
-- **Spec Compliance**:仅在用户或调用方显式提供需求包时执行。
+## 2. Look for
 
-## 1. 固定范围
+1. **Bug:** wrong result, crash, missed edge case (empty, zero, last item,
+   rounding, time zones), a caller broken by the change, a fix applied in one
+   caller while the shared function stays broken. At every limit, try the
+   values just below and just above it, and check each result against the
+   rule the code itself follows, not only against the ticket's examples.
+2. **Risk:** security holes (injection, weak randomness, secrets, missing
+   checks on input from users), data loss (errors swallowed, writes in the
+   wrong order, no transaction).
+3. **Scale:** fine for one user, wrong for many: check-then-write races, the
+   same work done by every process, memory or lists that only grow, a query
+   per item, O(n^2) on big input, per-process state that must be shared.
+4. **Missing test:** risky new logic (a branch, a parser, money, security,
+   data writes, a bug fix) with no test that fails when it breaks. One good
+   test, not coverage.
+5. **Speed:** big slowdowns are problems. Small wins (work repeated in a hot
+   loop) are suggestions; some software counts every millisecond.
+6. **Lean:** code that should not exist or should be smaller.
+   - delete: dead code, unused options, speculative features
+   - reuse: the repo already has this helper (name the path)
+   - stdlib / native: the standard library or platform already does it; a
+     new dependency for a few lines
+   - yagni: abstraction with one implementation, config nobody sets
+   - merge: near-copies that must change together
+   - split: one function doing several unrelated jobs, so it is hard to read
+     or test. Split by job, never by line count, and never into helpers that
+     exist only to make a function shorter.
 
-执行 [snapshot protocol](references/snapshot-protocol.md)。范围模式来自用户或调用方的明确声明;缺失或有实质歧义时询问,无法形成唯一范围时停止,不猜测。直接审查“当前修改”时覆盖全部 staged、unstaged、untracked 与 deleted entries;实现流程调用必须传入本次改动的精确范围,不能与既有改动隔离时停止。空范围直接结束。
+## 3. Check before you report
 
-**完成条件**:每个变更项恰好有一个可验证 entry 或明确 limitation;所有 ref 已解析;fingerprint 可独立重算。
+- Every finding needs a concrete case: "this input or situation leads to this
+  wrong result". No case, no finding.
+- Re-read the lines and confirm: the caller exists, the value can really be
+  empty, the code really is unused.
+- A shortcut marked with a `shortcut:` comment that names its limit is a
+  decision, not a finding, unless the expected load already crosses it.
+- Propose the smallest fix that works. Prefer fixes that delete code. Never
+  add layers, frameworks or config the problem does not need.
+- No style taste, no "consider", no vague worries.
 
-## 2. 收集证据
+## 4. Output
 
-读取 diff、受影响实现路径与适用的仓库指令。
+Very simple English: short sentences, everyday words. Explain a technical
+term the first time you use it. The reader may never have seen this code.
 
-- **共享检查**:由主流程统一执行只读、安全的检查一次,记录 command、exit code、coverage、outcome 与失败或跳过原因,作为所有轴的共享检查证据;轴审查者不重复执行。
-- **需求包**:只接受显式提供的有序 clauses,每条含稳定 ID、来源 locator 与准确短引或忠实转述;缺 ID 按输入顺序补齐。不从 PR、commit、邻近文档、ADR 或 issue tracker 自动发现需求。引用不可读或 clauses 冲突时 Spec Compliance 为 incomplete;没有需求包时不运行,且不能称为通过。
+Start with `What this change does:` in two or three sentences.
 
-**完成条件**:每个范围项可读或有明确 limitation;每个相关检查已执行或记录跳过原因;需求包已验证,或记录不可读/冲突。
+Then the findings in three groups, skip empty groups:
+- **Must fix:** bug, security, data loss, breaks at the expected load.
+- **Should fix:** risky code without a test, real slowness, duplication, a
+  function that mixes jobs, code that should not exist.
+- **Nice to have:** small speed-ups, shorter forms.
 
-## 3. 执行审查轴
+Number findings across all groups, so the user can say "fix 2 and 5".
+Every finding has all four parts, each one or two short sentences:
 
-加载 [Code Quality baseline](references/code-quality.md);仅当 runtime 证据证明浏览器 UI 时另加载 [Frontend rubric](references/rubrics/frontend.md),文件扩展名或目录名不能单独触发。
+2. **Orders land on the wrong day** (`billing/close_day.py:L40-52`)
+   - **What this is:** At midnight this job closes the day and bills all orders of that day.
+   - **Problem:** It takes "today" from the server clock, which runs in UTC. An order placed
+     at 00:30 in Berlin is billed on the day before.
+   - **Fix:** Compute the day once in the shop's time zone:
+     `datetime.now(ZoneInfo("Europe/Berlin")).date()`. One line, nothing else changes.
+   - **If we skip it:** Late orders show the wrong date, and accounting fixes them by hand.
 
-宿主支持 delegation 时,每个轴派发一个完整范围的独立轴审查者,容量允许时两轴并行。派发输入:预期 fingerprint、完整 entry 集合、可读取的原始证据、共享检查证据,Spec 轴另附需求包。reviewer 只接收原始证据,不接收实现者推理或另一轴 findings。无法 delegation 时,主 agent 按相同合同先完成并冻结 Code Quality,再执行 Spec Compliance,并披露本地回退。
+End with:
+- `Verdict: Ship.` or `Verdict: fix 1 and 3 first.`
+- `Lean: -<N> lines possible.` when lean findings exist.
+- `Not checked:` one line, if something mattered and you could not check it.
 
-按 [reviewer contract](references/reviewer-contract.md) 验证结果;invalid 结果只携 validation errors 重试一次,再次 invalid 则该轴为 incomplete。聚合前按 snapshot protocol 对可变范围执行一次快照复核。
+Nothing found: `What this change does:`, then `Looks good. Ship.` and one line
+on what you checked.
 
-**完成条件**:Code Quality 覆盖全部范围;Spec Compliance 已执行或明确未运行;每个结果通过 contract 验证或记为 incomplete;可变范围已通过快照复核或整次审查记为 stale。
-
-## 4. 汇总报告
-
-使用 [output format](references/output-format.md)。两轴分离,仅同轴同根因去重。结论按证据优先级得出,只陈述已审查证据支持的内容,不代表满足仓库 merge policy。
-
-**完成条件**:披露 stale/unreadable evidence、缺失上下文、失败或跳过的检查与本地回退;每条 finding 符合 contract;结论符合优先级规则。
+Lists findings, changes no code.
