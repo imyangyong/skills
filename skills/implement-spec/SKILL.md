@@ -22,6 +22,8 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 **Implementer subagents** should be run in the background where possible for maximum concurrency.
 
+Before step 1, pick the **executor** once (skip if named): load `agent-cast` to list external agents; if any are available, ask via the interactive question tool (fallback: numbered list) to choose yourself (default) or an exact external member ID — otherwise run locally. Pass that exact member ID to every **implementer subagent**. The **executor** owns implementation, debugging, and review fixes; **exploration**, **merger**, verification, `code-review`, and git stay local.
+
 ## Steps
 
 1. Read the spec and tickets to understand the task graph.
@@ -30,16 +32,17 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 3. Create the integration branch. If the issue tracker closes work through PRs, or the user asks for one, open a draft PR after the first merge in step 5 (a branch with no commits ahead of main can't open one), marked as closing the spec and tickets.
 
-4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
-   - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
-   - calls the Skill tool with `tdd` to build the ticket;
-   - merges the integration branch tip into its own branch before reporting done
+4. Use a fresh **implementer subagent** (with shell and skill access) per ticket, in its own clean worktree and branch. Each:
+   - resets its worktree onto the integration branch if needed, and loads `tdd`;
+   - derives target test seams from the spec/ticket (do not pause background tickets to ask the user), then builds locally with `tdd` **or** delegates via `agent-cast` (write/work) in that worktree to the exact member ID — passing context pointers, `tdd` rules (or reference), and target seams, requiring red-green evidence, with the external agent editing files and running tests only;
+   - verifies scope, local tests, and typechecking, commits in its worktree, merges the integration branch tip, and re-verifies if the merge changed anything before reporting done;
+   - marks the ticket **blocked** if criteria/verification fail or external work is partial, failed, or hit a guardrail — keeping its worktree and blocking only dependent tickets, without switching agents.
 
 5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**.
 
-6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency.
+6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency. If any ticket ends **blocked** once no runnable frontier remains, stop before step 7 and report the blocked tickets with their preserved worktree paths to the user.
 
-7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**.
+7. Once all tickets are complete, run typechecking and the full test suite on the integration branch, then call the Skill tool with `code-review` on it. Fix all raised issues in one fresh **implementer subagent**, merge its work into the integration branch, and re-verify on the integration branch.
 
 8. If a draft PR exists, rewrite its body (keeping the closing references), comment the code review's reports on it and mark it ready for review. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
 
